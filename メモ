@@ -1,29 +1,71 @@
-1分足を1年分保存する対応は、別途作業は発生しますが、技術的に難しい対応ではないと考えております。
-（Tickデータと比べてデータ量も大幅に少なく、保存・参照の負荷も小さくなります）
+件名：
+【UAT】新しい注文タイプ（成行・OCO・OTOOCO）が別口座で受けられ、カバー取引（AB）が作成されない
 
-なお、工数や方式を検討するにあたり、以下を確認させてください。
+環境：
+UAT – FIXセッション <SenderCompID> → <TargetCompID>
 
-1. 対象期間
-　・過去1年分を遡って用意する必要がありますか？それとも今後蓄積していく形でよろしいでしょうか？
-　※遡る場合は、元となるTickデータの保存状況により対応可否・工数が変わります
-2. 足の定義
-　・Bid/Askそれぞれの四本値（始値・高値・安値・終値）が必要でしょうか？（仲値のみで足りますか？）
-　・足の区切り（タイムゾーン、日付の切替時刻）
-　・取引のない時間帯の扱い（行を出力しない／前の値で埋める）
-検証結果のご共有、ありがとうございます。
-3点とも承知いたしました。現時点の対応方針は以下のとおりです。
+内容：
+FXDSからsmartTradeへFIXで送る注文に、新しい注文タイプを追加しています。
+UATで検証したところ、従来の指値注文と新しいタイプの注文で、受け付けられる口座が異なりました。
 
-No.1 損切りの trigger price type
-・smartTrade のFIX仕様を確認のうえ、損切り注文（単独・OCO・OTOOCO内）に必要な項目を設定いたします。
-・発動の基準価格は、売り損切り＝Bid、買い損切り＝Ask を想定しておりますが、この認識でよろしいでしょうか。
+1. 従来の指値注文（正常）
+ - 注文：DAIWA_D-DD1-913520-20068（2026-12-01）
+ - 口座：Dealer-order
+ - 結果：カバー取引（AB）が作成され、DFITに取り込まれた
 
-No.2 口座の振り分け
-・従来の注文（20068）と新しい形の注文（20092、20111）の電文を比較し、口座に関わる項目の差異を確認いたします。
-・FXDS側の電文に原因があればFXDSで修正し、電文に差異がない場合は smartTrade 側の振り分け設定の確認をご相談させてください。
+2. 新しいタイプの注文（事象）
+ - 成行：DAIWA_D-DD1-913520-20092（35=D、40=1）→ 口座 FXDS-Book-manual
+ - OTOOCOの親：DAIWA_D-DD1-913520-20111（35=E、1385=5）→ 口座 DD1-E_Cus1-913581
+ - 結果：カバー取引（AB）が作成されず、約定はBCの1行のみ
 
-No.3 110（最小約定数量）
-・成行および35=Eの各注文に設定いたします。
-・設定値は「注文数量と同じ値（全量約定のみ）」でよろしいでしょうか。
+DFITはカバー取引（AB）を取り込むため、これらの約定が反映されません。
 
-修正後に検証環境へ反映し、ご連絡いたします。（反映予定日は改めてご連絡いたします）
-よろしくお願いいたします。
+期待する動作：
+新しいタイプの注文（成行・損切り・OCO・OTOOCO）も従来と同じ口座（Dealer-order）で受けられ、同じようにカバー取引（AB）が作成されること。
+
+確認事項：
+1. smartTradeは、FIXで受けた注文の口座を何で決めていますか。
+   使っている項目（例：1 Account、453/448/452 Parties、49/50/56/57）と、メッセージ種別（35=D/35=E）・注文種別（40）・ContingencyType（1385）による振り分けルールがあるか。
+2. 35=E（NewOrderList）の場合、口座はNoOrders（73）の中の各注文に設定する必要があるか。
+3. 当方の電文に問題がない場合、Dealer-orderで受け、カバー取引が作成されるよう振り分け設定を変更いただけますか。
+
+添付：
+20068、20092、20111のFIX電文（注文および約定通知）
+
+Summary:
+[UAT] New order types (Market / OCO / OTOOCO) are booked to a different account and no cover trade (AB) is generated
+
+Environment:
+UAT – FIX session <SenderCompID> → <TargetCompID>
+
+Description:
+We are adding new order types to orders sent from FXDS to smartTrade via FIX.
+In UAT testing, existing limit orders and new-type orders were booked to different accounts.
+
+1. Existing limit order (works as expected)
+ - Order: DAIWA_D-DD1-913520-20068 (2026-12-01)
+ - Account: Dealer-order
+ - Result: Cover trade (AB) was generated and imported into our downstream system (DFIT).
+
+2. New order types (issue)
+ - Market order: DAIWA_D-DD1-913520-20092 (35=D, 40=1)
+   → Booked to account: FXDS-Book-manual
+ - OTOOCO parent: DAIWA_D-DD1-913520-20111 (35=E, 1385=5)
+   → Booked to account: DD1-E_Cus1-913581
+ - Result: No cover trade (AB) was generated. Only one fill row (BC) was created.
+
+Our downstream system (DFIT) imports cover trades (AB), so these executions are not captured.
+
+Expected behavior:
+New-type orders (Market, Stop, OCO, OTOOCO) should be booked to the same account as existing orders (Dealer-order), and cover trades (AB) should be generated in the same way.
+
+Questions:
+1. How does smartTrade determine the booking account for inbound FIX orders?
+   Which tags are used (e.g. 1 Account, 453/448/452 Parties, 49/50/56/57), and is there any routing rule based on MsgType (35=D / 35=E), OrdType (40) or ContingencyType (1385)?
+2. For 35=E (NewOrderList), should the account be set on each order within the NoOrders (73) group?
+3. If our FIX messages are correct, could you update the routing configuration so that these orders are booked to Dealer-order and cover trades are generated?
+
+Attachments:
+FIX messages (inbound orders and execution reports) for 20068, 20092 and 20111.
+
+Thank you for your support.
