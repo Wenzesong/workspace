@@ -1,114 +1,25 @@
-件名：
-【UAT】FXDS新注文タイプ：損切りが発動しない、口座振り分け、35=Eでの110（MinQty）拒否
+Anthony さんの回答で、口座の件（課題2）は原因がはっきりしました。FXDS の電文の問題ではなく、smartTrade 側の振り分けルールの設定の問題です。110 の件（課題3）は、35=E では対応できないという回答でした。
 
-環境：
-UAT – FIX 4.4 セッション FXDS.TRD → LFX
+回答の要点
+口座の振り分け（課題2）
 
-背景：
-FXDSからsmartTradeへFIXで送る注文に、新しい注文タイプ（成行・損切り・OCO・OTOOCO）を追加しています。
-UATで以下3件の課題が見つかったため、確認と助言をお願いします。
+smartTrade の中では、次の3段階で処理が決まっています。
 
-【課題1】損切り注文が拒否される／発動しない
-(a) 単独の損切り（35=D、40=3、99）
- - 20098：「Missing trigger price type」で拒否
-(b) OCO・OTOOCOの中の損切り（35=E）
- - 受付はされるが発動しない
- - 20128（売り損切り、1.08715）：16:27:08（JST）にBidが1.08715に到達、1.08682まで下落したが、約5分間150=0のまま
- - 20118（Bidより5pips上に置いた売り損切り）：約2分間発動せず
- - (a)と同じ原因と推測
-確認事項：
-1-1. 損切りに必要なタグは何か。1107（TriggerPriceType）か。他に必要なタグ（1100、1102等）はあるか
-1-2. 設定値（想定：売り損切り＝Best Bid(3)、買い損切り＝Best Offer(1)）
-1-3. 35=EのNoOrders（73）の中で1107を使えるか。繰り返し内のタグ位置
+段階	内容	今回の結果
+① 口座	タグの指定がなければ、FIX セッション（FXDS.TRD）に紐付いた eBU（FXDS_BU）の既定口座 FXDS_AUTO になる	OK
+② デスク振り分けルール（smartCC2 > Desk Routing rule）	注文の条件を見て、どのデスク・リスクブックに入れるかを決める	下の表のとおり
+③ 自動ヘッジ（カバー取引 AB）ルール（smartCC2 > Hedging Mode Rule「FXDS_Auto」）	口座が FXDS_AUTO かつ リスクブックが FXDS-Book-auto（または DD1-E_prop8-913580）のときだけ、カバー取引を作る	NG
 
-【課題2】新しい注文タイプが別口座で受けられ、カバー取引（AB）が作成されない
- - 従来の指値 20068（12/1）→ Dealer-order、ABあり、DFIT取込あり
- - 成行 20092 → FXDS-Book-manual、ABなし
- - OTOOCO親 20111 → DD1-E_Cus1-913581、ABなし（約定はBCの1行のみ）
-期待動作：新しい注文タイプもDealer-orderで受け、ABが作成されること
-確認事項：
-2-1. 口座を決めているタグと、注文種別による振り分けルールの有無
-2-2. 35=Eでは口座をNoOrdersの各注文に設定する必要があるか
-2-3. 当方の電文に問題がない場合、振り分け設定の変更を依頼
+②で各注文が入ったリスクブック：
 
-【課題3】35=Eの中の110（MinQty）が拒否される
- - OTOOCO（1385=5、73=3）の各注文に110を付けたところ、セッションレベルで拒否
-   35=3、45=4450、372=E、371=NoOrders、373=16（Incorrect NumInGroup count）
- - 110を外すと受付された
- - 注文：3000008／3000009／3000010
-目的：親注文の一部約定を防ぎたい（子の数量と建玉が合わなくなるため）
-確認事項：
-3-1. 35=EのNoOrdersの中で110を使えるか。成行（35=D、40=1）では使えるか
-3-2. 使えない場合、一部約定を防ぐ別の方法（例：18=G All or None）はあるか
-3-3. OTOOCOで親が一部約定した場合、子の数量は約定数量に自動で調整されるか
+注文	当たったルール	リスクブック	理由
+20092（成行）	FXDS_manual	FXDS-Book-manual	成行の FOK 注文は manual 側のルールに当たる
+20111（OTOOCO親）	Guardian_deity（どのルールにも当たらなかったときの受け皿）	DD1-E_Cus1-913581	EUR/USD に該当する FXDS のルールがない
 
-添付：
-上記注文のFIX電文（注文・約定通知・拒否）
+→ ②で FXDS-Book-auto に入らなかったため、③の自動ヘッジが動かず、カバー取引（AB）が作られなかった、という流れです。
 
-Summary:
-[UAT] FXDS new order types – Stop orders not triggered, account routing, and MinQty (110) in NewOrderList
-
-Environment:
-UAT – FIX 4.4 session FXDS.TRD → LFX
-
-Background:
-We are adding new order types (Market, Stop, OCO, OTOOCO) to orders sent from FXDS to smartTrade via FIX.
-During UAT, we found the following three issues. We would appreciate your confirmation and advice.
-
---------------------------------------------------
-Issue 1: Stop orders are rejected or not triggered
---------------------------------------------------
-(a) Single stop order (35=D, 40=3, 99=StopPx)
- - Order: DAIWA_D-DD1-913520-20098
- - Result: Rejected with "Missing trigger price type"
-
-(b) Stop orders within OCO / OTOOCO (35=E, 1385=1 / 1385=5)
- - The orders were accepted, but the stop legs were never triggered.
- - DAIWA_D-DD1-913520-20128 (Sell stop, 99=1.08715): Bid reached 1.08715 at 16:27:08 (JST) and fell to 1.08682, but the order remained 150=0 for about 5 minutes.
- - DAIWA_D-DD1-913520-20118 (Sell stop placed 5 pips above Bid): Not triggered for about 2 minutes.
- - We assume this has the same cause as (a).
-
-Questions:
-1-1. Which tag(s) are required for stop orders? Is tag 1107 (TriggerPriceType) expected? Are other tags (e.g. 1100, 1102) also required?
-1-2. What values should be used? (Our assumption: Sell stop = Best Bid (3), Buy stop = Best Offer (1))
-1-3. Is tag 1107 supported within the NoOrders (73) group of 35=E? Please advise the required tag position within the group.
-
---------------------------------------------------
-Issue 2: New order types are booked to a different account and no cover trade (AB) is generated
---------------------------------------------------
- - Existing limit order: DAIWA_D-DD1-913520-20068 (2026-12-01)
-   → Account: Dealer-order. Cover trade (AB) was generated and imported into our downstream system (DFIT).
- - Market order: DAIWA_D-DD1-913520-20092 (35=D, 40=1)
-   → Account: FXDS-Book-manual. No cover trade (AB).
- - OTOOCO parent: DAIWA_D-DD1-913520-20111 (35=E, 1385=5)
-   → Account: DD1-E_Cus1-913581. No cover trade (AB). Only one fill row (BC).
-
-Expected behavior:
-All new order types should be booked to Dealer-order and cover trades (AB) should be generated, in the same way as existing orders.
-
-Questions:
-2-1. How does smartTrade determine the booking account for inbound FIX orders? Which tags are used (e.g. 1 Account, 453/448/452 Parties, 49/50/56/57), and is there any routing rule based on MsgType (35), OrdType (40) or ContingencyType (1385)?
-2-2. For 35=E, should the account be set on each order within the NoOrders (73) group?
-2-3. If our FIX messages are correct, could you update the routing configuration so that these orders are booked to Dealer-order?
-
---------------------------------------------------
-Issue 3: Tag 110 (MinQty) in NewOrderList is rejected
---------------------------------------------------
- - When we added tag 110 (MinQty) to each order in the NoOrders (73) group of 35=E (OTOOCO, 1385=5, 73=3), the message was rejected at session level:
-   35=3, 45=4450, 372=E, 371=NoOrders, 373=16 (Incorrect NumInGroup count for repeating group)
- - After removing tag 110, the same message was accepted.
- - Orders: DAIWA_D-DD1-913520-3000008 / 3000009 / 3000010
-
-Purpose:
-We want to prevent partial fills of the parent order, because a partial fill causes a mismatch between the child order quantity and the position.
-
-Questions:
-3-1. Is tag 110 (MinQty) supported within the NoOrders group of 35=E? Is it supported for Market orders (35=D, 40=1)?
-3-2. If not, is there an alternative way to prevent partial fills (e.g. 18=G All or None)?
-3-3. For OTOOCO (1385=5), if the parent order is partially filled, are the child order quantities automatically adjusted to the filled quantity?
-
---------------------------------------------------
-Attachments:
-FIX messages (orders, execution reports and rejects) for the orders listed above.
-
-Thank you for your support.
+口座は partyRole（453/448/452）で上書きできます。ただし 35=E では NoOrders の中ではなく電文全体に1つ指定し、全部の注文に共通で効きます。
+今回は口座（FXDS_AUTO）自体は合っているので、直すべきなのはデスク振り分けルールのほうです。
+110（課題3）
+35=E では 110 は使えません。
+リストの中に指値・逆指値など板に置いておく注文が含まれる場合、一部約定を防ぐ別の方法も現時点ではありません。
