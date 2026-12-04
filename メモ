@@ -23,3 +23,19 @@ smartTrade の中では、次の3段階で処理が決まっています。
 110（課題3）
 35=E では 110 は使えません。
 リストの中に指値・逆指値など板に置いておく注文が含まれる場合、一部約定を防ぐ別の方法も現時点ではありません。
+
+Hi Anthony,
+Thank you for your answers.
+Since tag 110 (MinQty) is not supported in 35=E and there is no alternative to prevent partial fills, we need to understand how child orders behave when the parent order of an OTOOCO is partially filled, in order to keep the child order quantity consistent with our position.
+Could you please confirm the following for OTOOCO (35=E, 1385=5) on LFX v7.7?
+1. Partial fill of the parent order
+If the parent order is partially filled, are the child orders (OCO legs) activated for the filled quantity only, or are they activated only after the parent order is fully filled?
+Example:
+Parent: Buy USD/JPY 1,000,000 Limit, GTD
+Children: Sell 1,000,000 Limit (take profit) / Sell 1,000,000 Stop (stop loss)
+→ The parent is filled for 300,000. Are the children activated for 300,000 at this point?
+2. Expiry or cancellation after a partial fill
+If the parent order expires (GTD) or is cancelled after a partial fill, what happens to the child orders?
+Are they activated for the filled quantity (300,000 in the example above), or are they cancelled?
+Thanks,
+Fumizawa
