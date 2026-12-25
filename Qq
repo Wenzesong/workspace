@@ -1,0 +1,8 @@
+SELECT thread#, sequence#,
+       TO_CHAR(first_time, 'HH24:MI:SS') AS switch_time,
+       ROUND((first_time - LAG(first_time)
+              OVER (PARTITION BY thread# ORDER BY sequence#)) * 1440, 1) AS interval_min
+FROM   v$log_history
+WHERE  first_time >= TO_DATE('2026-12-24 10:40', 'YYYY-MM-DD HH24:MI')
+AND    first_time <  TO_DATE('2026-12-24 13:30', 'YYYY-MM-DD HH24:MI')
+ORDER  BY thread#, sequence#;
